@@ -45,9 +45,31 @@ void GPT2::load(const string& path) {
     // TODO (Exercise 4): point wte, wpe, every field of layers[i], lnf_w and lnf_b into params,
     // in the order make_refs.py wrote them.  For example:  wte = take(V * C);
 
+    wte = take(V * C);
+    wpe = take(maxT * C);
+
+    for (int i = 0; i < cfg.L; i++) {
+        LayerWeights& l = layers[i];
+        l.ln1_w = take(C);
+        l.ln1_b = take(C);
+        l.qkv_w = take(C * 3 * C);
+        l.qkv_b = take(3 * C);
+        l.proj_w = take(C * C);
+        l.proj_b = take(C);
+        l.ln2_w = take(C);
+        l.ln2_b = take(C);
+        l.fc_w = take(C * 4 * C);
+        l.fc_b = take(4 * C);
+        l.fcproj_w = take(4 * C * C);
+        l.fcproj_b = take(C);
+    }
+
+    lnf_w = take(C);
+    lnf_b = take(C);
+
     if (p != params.data() + params.size()) {
         fprintf(stderr, "load: used %td of %zu floats, so the order or a size is wrong\n",
-                p - params.data(), params.size());
+        p - params.data(), params.size());
         exit(1);
     }
     printf("loaded %zu parameters: L=%d NH=%d C=%d V=%d\n", params.size(), cfg.L, cfg.NH, cfg.C, cfg.V);
