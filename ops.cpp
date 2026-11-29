@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <vector>
+#include <limits>
 
 #include "testlib.hpp"
 
@@ -95,6 +96,66 @@ void softmax(float* out, const float* x, int N) {
 void attention(float* out, const float* qkv, int T, int C, int NH) {
     PROFILE("attention");
     // TODO (Exercise 5)
+
+    vector<float> q(T * C);
+    vector<float> k(T * C);
+    vector<float> v(T * C);
+
+    // get q, k, v
+    for (int t = 0; t < T; t++) {
+        for (int c = 0; c < 3 * C; c++) {
+            if (c < C) {
+                q[t * C + c] = qkv[t * 3 * C + c];
+            } else if (c < 2 * C) {
+                k[t * C + c - C] = qkv[t * 3 * C + c];
+            } else {
+                v[t * C + c - 2 * C] = qkv[t * 3 * C + c];
+            }
+        }
+    }
+
+    // get scores
+    vector<float> scores(NH * T * T, 0.0f);
+    int HS = C / NH;
+
+    for (int nh = 0; nh < NH; nh++) {
+        for (int t = 0; t < T; t++) {
+            for (int hs = 0; hs < HS; hs++) {
+                for (int t2 = 0; t2 < T; t2++) {
+                    scores[(nh * T + t) * T + t2] += q[t * C + nh * HS + hs] * k[t2 * C + nh * HS + hs] / sqrt(HS);
+                }
+            }
+        }
+    }
+
+    // apply mask
+    vector<float> sm_scores(NH * T * T, 0.0f);
+    float neg_inf = -numeric_limits<float>::infinity();
+
+    for (int nh = 0; nh < NH; nh++) {
+        for (int t1 = 0; t1 < T; t1++) {
+            for (int t2 = 0; t2 < T; t2++) {
+                if (t2 > t1) {
+                    scores[(nh * T + t1) * T + t2] = neg_inf;
+                }
+            }
+            softmax(&sm_scores.data()[(nh * T + t1) * T] , &scores[(nh * T + t1) * T], T);
+        }
+    }
+
+    // multiply with v
+    float acc;
+    for (int nh = 0; nh < NH; nh++) {
+        for (int t = 0; t < T; t++) {
+            for (int hs = 0; hs < HS; hs++) {
+                acc = 0.0f;
+                for (int t2 = 0; t2 < T; t2++) {
+                    acc += sm_scores[(nh * T + t) * T + t2] * v[t2 * C + nh * HS + hs];
+                }
+                out[t * C + nh * HS + hs] = acc;
+            }
+        }
+    }
 }
 
 // x: [T, C], wte: [V, C]
