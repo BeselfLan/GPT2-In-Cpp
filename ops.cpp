@@ -21,7 +21,7 @@ void matmul(float* out, const float* x, const float* W, const float* b, int T, i
             for (int c = 0; c < C; c++) {
                 sum += x[t * C + c] * W[c * OC + o];
             }
-            out[t * OC + o] += sum + b[o];
+            out[t * OC + o] = sum + b[o];
         }
     }
 }
@@ -171,7 +171,7 @@ void lm_head(float* logits, const float* x, const float* wte, int T, int C, int 
             for (int c = 0; c < C; c++) {
                 sum += x[t * C + c] * wte[v * C + c];
             }
-            logits[t * V + v] += sum;
+            logits[t * V + v] = sum;
         }
     }    
 }
