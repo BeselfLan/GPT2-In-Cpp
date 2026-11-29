@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 
 #include "ops.hpp"
 
@@ -77,6 +78,55 @@ void GPT2::load(const string& path) {
 
 void GPT2::forward(const int* tokens, int T, float* logits, float* trace) {
     // TODO (Exercise 6)
+
+    int C = cfg.C;
+    int OC = cfg.C * 3;
+    int NH = cfg.NH;
+    int V = cfg.V;
+
+    vector<float> x(T * C, 0.0f);
+    vector<float> norm(T * C, 0.0f);
+    vector<float> qkv(T * C * 3, 0.0f);
+    vector<float> atten(T * C, 0.0f);
+    vector<float> proj(T * C, 0.0f);
+    vector<float> norm2(T * C, 0.0f);
+    vector<float> fc(T * C * 4, 0.0f);
+    vector<float> g(T * C * 4, 0.0f);
+    vector<float> mlp(T * C, 0.0f);
+    vector<float> ln_f(T * C, 0.0f);
+
+    // get x
+    for (int t = 0; t < T; t++) {
+        for (int c = 0; c < C; c++) {
+            x[t * C + c] = wte[tokens[t] * C + c] + wpe[t * C + c];
+        }
+    }
+    if (trace) copy(x.begin(), x.end(), trace);
+
+    for (int i = 0; i < cfg.L; i++) {
+        // normalization + attention
+
+        LayerWeights& l = layers[i];
+
+        layernorm(norm.data(), x.data(), l.ln1_w, l.ln1_b, T, C);
+        matmul(qkv.data(), norm.data(), l.qkv_w, l.qkv_b, T, C, OC);
+        attention(atten.data(), qkv.data(), T, C, NH);
+        matmul(proj.data(), atten.data(), l.proj_w, l.proj_b, T, C, C);
+        add(x.data(), x.data(), proj.data(), T * C);
+
+        // mlp forward computation
+
+        layernorm(norm2.data(), x.data(), l.ln2_w, l.ln2_b, T, C);
+        matmul(fc.data(), norm2.data(), l.fc_w, l.fc_b, T, C, C * 4);
+        gelu(g.data(), fc.data(), T * C * 4);
+        matmul(mlp.data(), g.data(), l.fcproj_w, l.fcproj_b, T, C * 4, C);
+        add(x.data(), x.data(), mlp.data(), T * C);
+
+        if (trace) copy(x.begin(), x.end(), trace + (size_t)(i + 1) * T * C);
+    }
+
+    layernorm(ln_f.data(), x.data(), lnf_w, lnf_b, T, C);
+    lm_head(logits, ln_f.data(), wte, T, C, V);
 }
 
 void GPT2::forward_step(int token, int pos, float* logits) {
