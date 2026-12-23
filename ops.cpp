@@ -14,14 +14,28 @@ using namespace std;
 void matmul(float* out, const float* x, const float* W, const float* b, int T, int C, int OC) {
     PROFILE("matmul");
     // TODO (Exercise 3): out[t][o] = b[o] + sum over c of x[t][c] * W[c][o]
-    float sum;
+    
+    // // slow matmul
+    // for (int t = 0; t < T; t++) {
+    //     for (int o = 0; o < OC; o++) {
+    //         sum = 0.0f;
+    //         for (int c = 0; c < C; c++) {
+    //             sum += x[t * C + c] * W[c * OC + o];
+    //         }
+    //         out[t * OC + o] = sum + b[o];
+    //     }
+    // }
+
+    // fast matmul from looping contiguous memory
+    #pragma omp parallel for
     for (int t = 0; t < T; t++) {
         for (int o = 0; o < OC; o++) {
-            sum = 0.0f;
-            for (int c = 0; c < C; c++) {
-                sum += x[t * C + c] * W[c * OC + o];
+            out[t * OC + o] = b[o];
+        }
+        for (int c = 0; c < C; c++) {
+            for (int o = 0; o < OC; o++) {
+                out[t * OC + o] += x[t * C + c] * W[c * OC + o];
             }
-            out[t * OC + o] = sum + b[o];
         }
     }
 }
@@ -118,6 +132,7 @@ void attention(float* out, const float* qkv, int T, int C, int NH) {
     vector<float> scores(NH * T * T, 0.0f);
     int HS = C / NH;
 
+    #pragma omp parallel for
     for (int nh = 0; nh < NH; nh++) {
         for (int t = 0; t < T; t++) {
             for (int hs = 0; hs < HS; hs++) {
@@ -132,6 +147,7 @@ void attention(float* out, const float* qkv, int T, int C, int NH) {
     vector<float> sm_scores(NH * T * T, 0.0f);
     float neg_inf = -numeric_limits<float>::infinity();
 
+    #pragma omp parallel for
     for (int nh = 0; nh < NH; nh++) {
         for (int t1 = 0; t1 < T; t1++) {
             for (int t2 = 0; t2 < T; t2++) {
@@ -145,6 +161,7 @@ void attention(float* out, const float* qkv, int T, int C, int NH) {
 
     // multiply with v
     float acc;
+    #pragma omp parallel for
     for (int nh = 0; nh < NH; nh++) {
         for (int t = 0; t < T; t++) {
             for (int hs = 0; hs < HS; hs++) {
@@ -163,15 +180,12 @@ void lm_head(float* logits, const float* x, const float* wte, int T, int C, int 
     PROFILE("lm_head");
     // TODO (Exercise 3)
 
-    float sum;
-
     for (int t = 0; t < T; t++) {
+        #pragma omp parallel for
         for (int v = 0; v < V; v++) {
-            sum = 0.0f;
             for (int c = 0; c < C; c++) {
-                sum += x[t * C + c] * wte[v * C + c];
+                logits[t * V + v] += x[t * C + c] * wte[v * C + c];
             }
-            logits[t * V + v] = sum;
         }
     }    
 }
