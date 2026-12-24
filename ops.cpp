@@ -145,7 +145,7 @@ void attention(float* out, const float* qkv, int T, int C, int NH) {
 
     // apply mask
     vector<float> sm_scores(NH * T * T, 0.0f);
-    float neg_inf = -numeric_limits<float>::infinity();
+    const float neg_inf = -numeric_limits<float>::infinity();
 
     #pragma omp parallel for
     for (int nh = 0; nh < NH; nh++) {
@@ -160,12 +160,11 @@ void attention(float* out, const float* qkv, int T, int C, int NH) {
     }
 
     // multiply with v
-    float acc;
     #pragma omp parallel for
     for (int nh = 0; nh < NH; nh++) {
         for (int t = 0; t < T; t++) {
             for (int hs = 0; hs < HS; hs++) {
-                acc = 0.0f;
+                float acc = 0.0f;
                 for (int t2 = 0; t2 < T; t2++) {
                     acc += sm_scores[(nh * T + t) * T + t2] * v[t2 * C + nh * HS + hs];
                 }
@@ -183,9 +182,12 @@ void lm_head(float* logits, const float* x, const float* wte, int T, int C, int 
     for (int t = 0; t < T; t++) {
         #pragma omp parallel for
         for (int v = 0; v < V; v++) {
+            float sum = 0.0f;
+            #pragma omp simd reduction(+ : sum) // allow compiler to rearrange addition order for optimization
             for (int c = 0; c < C; c++) {
-                logits[t * V + v] += x[t * C + c] * wte[v * C + c];
+                sum += x[t * C + c] * wte[v * C + c];
             }
+            logits[t * V + v] += sum;
         }
     }    
 }
