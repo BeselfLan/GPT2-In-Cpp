@@ -192,7 +192,7 @@ void GPT2::forward_step(int token, int pos, float* logits) {
                 s[t] = sum / sqrt(HS);
             }
             
-            softmax(s.data(), s.data(), pos = 1);
+            softmax(s.data(), s.data(), pos + 1);
 
             // [s s s s - - -] * [v1 v2 v3 v4 - - -]
             // 1 x pos, HS x pos = 1 x C
