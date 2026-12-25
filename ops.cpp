@@ -187,7 +187,7 @@ void lm_head(float* logits, const float* x, const float* wte, int T, int C, int 
             for (int c = 0; c < C; c++) {
                 sum += x[t * C + c] * wte[v * C + c];
             }
-            logits[t * V + v] += sum;
+            logits[t * V + v] = sum;
         }
     }    
 }

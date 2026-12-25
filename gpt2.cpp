@@ -1,6 +1,7 @@
 // gpt2.cpp: Exercises 4, 6 and 9.
 #include "gpt2.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
@@ -129,6 +130,93 @@ void GPT2::forward(const int* tokens, int T, float* logits, float* trace) {
     lm_head(logits, ln_f.data(), wte, T, C, V);
 }
 
+// logits is T x 3 * C
 void GPT2::forward_step(int token, int pos, float* logits) {
     // TODO (Exercise 9)
+    int max_T = cfg.max_T;
+    int L = cfg.L;
+    int C = cfg.C;
+    int OC = cfg.C * 3;
+    int NH = cfg.NH;
+    int V = cfg.V;
+
+    if (k_cache.empty() || v_cache.empty()) {
+        k_cache.resize(L * max_T * C);
+        v_cache.resize(L * max_T * C);
+    }
+
+    vector<float> x(C, 0.0f);
+    vector<float> norm(C, 0.0f);
+    vector<float> qkv(C * 3, 0.0f);
+    vector<float> atten(C, 0.0f);
+    vector<float> proj(C, 0.0f);
+    vector<float> norm2(C, 0.0f);
+    vector<float> fc(C * 4, 0.0f);
+    vector<float> g(C * 4, 0.0f);
+    vector<float> mlp(C, 0.0f);
+    vector<float> ln_f(C, 0.0f);
+
+    // get x
+    for (int c = 0; c < C; c++) {
+        x[c] = wte[token * C + c] + wpe[pos * C + c];
+    }
+
+    for (int i = 0; i < cfg.L; i++) {
+        // normalization + attention
+
+        LayerWeights& l = layers[i];
+
+        layernorm(norm.data(), x.data(), l.ln1_w, l.ln1_b, 1, C);
+        matmul(qkv.data(), norm.data(), l.qkv_w, l.qkv_b, 1, C, OC);
+
+        for (int c = 0; c < C; c++) {
+            k_cache[i * max_T * C + pos * C + c] = qkv[C + c];
+            v_cache[i * max_T * C + pos * C + c] = qkv[2 * C + c];
+        }
+
+        // use kv cache to calculate atten
+        const float* k = &k_cache[i * max_T * C];
+        const float* vals = &v_cache[i * max_T * C];
+        int HS = C / NH;
+
+        #pragma omp parallel for
+        for (int nh = 0; nh < NH; nh++) {
+            // [k k k k - - -]^t * q, split k and q into NH sections (C/NH)
+            // pos x NH, NH x 1 = score (pos x 1)
+            vector<float> s((pos + 1), 0.0f);
+            for (int t = 0; t <= pos; t++) {
+                float sum = 0.0f;
+                for (int hs = 0; hs < HS; hs++) {
+                    sum += qkv[nh * HS + hs] * k[(t * NH + nh) * HS + hs];
+                }
+                s[t] = sum / sqrt(HS);
+            }
+            
+            softmax(s.data(), s.data(), pos = 1);
+
+            // [s s s s - - -] * [v1 v2 v3 v4 - - -]
+            // 1 x pos, HS x pos = 1 x C
+            for (int hs = 0; hs < HS; hs++) {
+                float sum = 0.0f;
+                for (int t = 0; t <= pos; t++) {
+                    sum += s[t] * vals[(t * NH + nh) * HS + hs];
+                }
+                atten[nh * HS + hs] = sum;
+            }
+        }
+
+        matmul(proj.data(), atten.data(), l.proj_w, l.proj_b, 1, C, C);
+        add(x.data(), x.data(), proj.data(), 1 * C);
+
+        // mlp forward computation
+
+        layernorm(norm2.data(), x.data(), l.ln2_w, l.ln2_b, 1, C);
+        matmul(fc.data(), norm2.data(), l.fc_w, l.fc_b, 1, C, C * 4);
+        gelu(g.data(), fc.data(), 1 * C * 4);
+        matmul(mlp.data(), g.data(), l.fcproj_w, l.fcproj_b, 1, C * 4, C);
+        add(x.data(), x.data(), mlp.data(), 1 * C);
+    }
+
+    layernorm(ln_f.data(), x.data(), lnf_w, lnf_b, 1, C);
+    lm_head(logits, ln_f.data(), wte, 1, C, V);
 }
