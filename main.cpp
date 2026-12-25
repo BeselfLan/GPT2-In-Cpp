@@ -38,7 +38,7 @@ int main(int argc, char** argv) {
     model.load("gpt2_124M.bin");
     const Config& c = model.cfg;
 
-    if (mode == "test") {
+    if (mode == "test" || mode == "test-kv") {
         auto r = load_refs("ref_model.bin");
         std::vector<int> tokens(r["tokens"].data.begin(), r["tokens"].data.end());
         int T = (int)tokens.size();
@@ -55,8 +55,22 @@ int main(int argc, char** argv) {
         int agree = 0;
         for (int t = 0; t < T; t++)
             agree += argmax(&logits[(size_t)t * c.V], c.V) == argmax(&r["logits"].data[(size_t)t * c.V], c.V);
+
         std::printf("top-1 prediction matches PyTorch at %d of %d positions\n", agree, T);
         std::printf(ok ? "MODEL TEST PASSED\n" : "MODEL TEST FAILED\n");
+
+        if (mode == "test-kv") {
+            std::vector<float> kvlogits(c.V);
+            bool kv_ok = true;
+            for (int pos = 0; kv_ok && pos < T; pos++) {
+                model.forward_step(tokens[pos], pos, kvlogits.data());
+                std::string name = "kv pos " + std::to_string(pos);
+                kv_ok = check(name.c_str(), kvlogits.data(), &r["logits"].data[(size_t)pos * c.V], c.V, 1e-3);
+            }
+            std::printf(kv_ok ? "KV TEST PASSED\n" : "KV TEST FAILED\n");
+            ok = ok && kv_ok;
+        }
+
         return !ok;
     }
 
